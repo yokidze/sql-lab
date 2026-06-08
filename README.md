@@ -1,62 +1,109 @@
+# SQL Database Lab (Diploma Project)
 
-# Task - Atlan Frontend Engineer
-# SQL Editor
-A Redux based web application built in ReactJS that executes predefined SQL queries over a table `users` to display the result to user. 
-## Overview
-Users can type their SQL query in the input field or can `copy to clipboard` a query from accordion. After hitting the `RUN` button result will be immediately displayed from a `JSON "users" data` using `axios` (GET) and it changes state of the applicaton according to each query with the `Redux state management` to Data Grid section. 
-It contains users' data according to queries. Data Grid provides `pagination` as well as `rows per page` features by default.
+Интерактивное fullstack-приложение, в котором можно выполнять SQL-запросы через backend API над SQLite-базой данных, а также импортировать/экспортировать CSV.
 
-## Dependencies
-    "@emotion/react": "^11.9.0",
-    "@emotion/styled": "^11.8.1",
-    "@mui/icons-material": "^5.8.0",
-    "@mui/material": "^5.8.1",
-    "@mui/x-data-grid": "^5.11.1",
-    "axios": "^0.27.2",
-    "react-hot-toast": "^2.2.0",
-    "react-redux": "^8.0.2",
-    "redux": "^4.2.0",
-    "redux-thunk": "^2.4.1",
-## Predefined Queries
-`SELECT * from users;`
+## Что реализовано
 
-`SELECT * from users where gender="Male";`
+- SQL-редактор с кнопками запуска и сброса
+- Выполнение SQL через Express backend и SQLite
+- Отображение результата в `MUI DataGrid`
+- Готовые примеры SQL-запросов с копированием в буфер
+- Импорт CSV в новую SQLite-таблицу
+- Экспорт текущего результата в CSV
+- Переключение светлой/тёмной темы с сохранением в `localStorage`
+- API для проверки состояния backend, получения таблиц, выполнения запросов и импорта данных
 
-`SELECT * from users where gender="Female";`
+## Технологии
 
-`SELECT * from users where ip_address="86.228.202.112" OR ip_address="125.47.224.245";`
+- React 18
+- Redux
+- Material UI 5 + DataGrid
+- Node.js + Express
+- SQLite (`better-sqlite3`)
+- PapaParse
+- react-hot-toast
 
-`SELECT * from users where id BETWEEN 401 AND 525;`
+## Архитектура
 
-## Features
-- Standard Interface: React MaterialUI made this app very easy to use with simple prototype to represent.
-- Redux State Management: Redux is used for state management to execute queries and keeping the application lightweight and blazing fast.
-- Responsive Design: This app is completely responsive for all devices https://search.google.com/test/mobile-friendly/result?id=2cCkImBBeOWPp_Ea_nq5Bg
+Ключевые модули:
 
-## Performance 
-- GTMetrix
+- `src/components/Result.jsx` — UI слоя результата + импорт/экспорт
+- `src/lib/sqlRuntime.js` — frontend-клиент backend API
+- `src/lib/gridUtils.js` — преобразование SQL-результата в формат DataGrid
+- `server/index.js` — Express API
+- `server/database.js` — SQLite schema, seed, query/import операции
+- `server/data/sql_database_lab.sqlite` — локальный файл базы данных, создаётся автоматически
 
-![gt](https://user-images.githubusercontent.com/79497113/170854451-2449c11b-d061-4fb2-be37-3f43287e23f7.png)
+## Безопасность и устойчивость
 
-- Chrome Lighhouse
+- Имя таблицы при импорте CSV нормализуется и валидируется (`[A-Za-z_][A-Za-z0-9_]*`)
+- Имена колонок CSV нормализуются перед отправкой на backend
+- Backend дополнительно валидирует имена таблиц и колонок
+- SQL-редактор работает в безопасном read-only режиме: разрешены `SELECT`/`WITH` запросы
+- Убран небезопасный прямой SQL `prompt`-поток
+- При ошибке SQL UI возвращается к таблице `people`
 
-![image](https://user-images.githubusercontent.com/79497113/171037961-6c5019d6-98e3-475d-bb33-a38ca7a86adc.png)
+## Локальный запуск
 
-- Pingdom
+```bash
+npm install
+npm run server
+```
 
-![pingdom](https://user-images.githubusercontent.com/79497113/170854479-8dc6a7bc-9885-4b94-8b2a-2766dac4a740.png)
+В отдельном терминале:
 
-## Optimisations
-- Redux: As per the official documentation of React Redux, `React Redux in particular is heavily optimized to cut down on unnecessary re-renders.` I tried to management all the query cases of SQL using Redux. It also makes codebase very attractive and improves readability.
-- Pagination: MUI pagination allows to fetch data accordingly to user. That means API doesn't immediately fetch all data at a time which saves internet data and improves user experience.
+```bash
+npm start
+```
 
-## Deployment
-Deployed using Netlify. Check the link: https://atlan-task-sql-editor.netlify.app/
+Frontend откроется на `http://localhost:3000`.
+Backend API работает на `http://localhost:3001`.
+В development frontend обращается к нему напрямую; для другого адреса задайте `REACT_APP_API_URL`.
 
-## Screenshots
-![image](https://user-images.githubusercontent.com/79497113/170876230-60a34478-6c6e-467e-9670-69d6c54e0b90.png)
+SQLite-файл создаётся автоматически в `server/data/sql_database_lab.sqlite`.
 
-![image](https://user-images.githubusercontent.com/79497113/170876292-6b38059d-f9d5-44c3-82df-816115d569c8.png)
-# sql_editor
-# Diploma_Rasul
-# Diploma_Rasul
+## Скрипты
+
+```bash
+npm start      # frontend dev server
+npm run server # backend API + SQLite
+npm run build  # production build
+npm test       # unit tests (one-shot)
+npm run lint   # eslint
+```
+
+## API endpoints
+
+```bash
+GET  /api/health          # статус backend и путь к SQLite
+GET  /api/tables          # список таблиц
+GET  /api/tables/:name    # строки выбранной таблицы
+GET  /api/tables/:name/schema # структура выбранной таблицы
+POST /api/query           # выполнение SELECT/WITH SQL
+POST /api/tables/import   # импорт CSV-таблицы в SQLite
+```
+
+## Примеры запросов
+
+```sql
+SELECT * FROM people;
+SELECT first_name, last_name, age FROM people WHERE age > 30 ORDER BY age DESC;
+SELECT country, COUNT(*) AS count_per_country FROM people GROUP BY country;
+```
+
+## Ограничения текущей версии
+
+- SQL-редактор ограничен read-only запросами для безопасности демонстрационного стенда
+- Импорт CSV приводит все столбцы к типу `TEXT`
+- Авторизация, роли пользователей и журнал операций пока не реализованы
+- Для production-деплоя нужно отдельно настроить хранение SQLite-файла или перейти на PostgreSQL/MySQL
+
+## Статус для дипломной работы
+
+Текущая стадия: **fullstack MVP+, готовый к демонстрации и предзащите**.
+
+Для финальной защиты рекомендуется:
+
+1. Добавить больше unit/integration тестов
+2. Добавить роли пользователей и журнал операций
+3. Подготовить ER-диаграмму и описание API для пояснительной записки

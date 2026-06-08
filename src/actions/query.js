@@ -1,9 +1,8 @@
-// src/actions/query.js
+export const setQuery = (queryText) => ({
+  type: 'SET_QUERY',
+  payload: queryText,
+});
 
-// Action-creator для установки SQL-запроса в Redux
-export const setQuery = (queryText) => {
-  return {
-    type: 'SET_QUERY',
-    payload: queryText
-  };
-};
+export const resetQuery = () => ({
+  type: 'RESET_QUERY',
+});

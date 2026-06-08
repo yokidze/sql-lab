@@ -1,485 +1,593 @@
-// src/components/Result.jsx
-
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { DataGrid } from '@mui/x-data-grid';
-import { Typography, Button } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  Tab,
+  Tabs,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import CloudDoneIcon from '@mui/icons-material/CloudDone';
+import DownloadIcon from '@mui/icons-material/Download';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import HistoryIcon from '@mui/icons-material/History';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import StorageIcon from '@mui/icons-material/Storage';
+import TableChartIcon from '@mui/icons-material/TableChart';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import toast, { Toaster } from 'react-hot-toast';
-import alasql from 'alasql';
 import Papa from 'papaparse';
+import { buildGridState } from '../lib/gridUtils';
+import {
+  buildImportedRows,
+  createBaseTables,
+  DEFAULT_TABLE_NAME,
+  listTables,
+  normalizeTableName,
+  replaceTableFromRows,
+  runQuery,
+  selectAllRows,
+} from '../lib/sqlRuntime';
+
+const TAB_RESULT = 'result';
+const TAB_HISTORY = 'history';
+const TAB_ERRORS = 'errors';
+
+const getStatusColor = (status) => {
+  if (status === 'running') {
+    return 'warning';
+  }
+  if (status === 'success') {
+    return 'success';
+  }
+  if (status === 'error') {
+    return 'error';
+  }
+  return 'default';
+};
+
+const getStatusLabel = (status) => {
+  if (status === 'running') {
+    return 'Выполняется';
+  }
+  if (status === 'success') {
+    return 'Готово';
+  }
+  if (status === 'error') {
+    return 'Ошибка';
+  }
+  return 'Ожидание';
+};
 
 function Result() {
-  // Читаем SQL-текст из Redux (редьюсер называется `query`)
-  const queryText = useSelector((state) => state.query);
+  const queryRequest = useSelector((state) => state.query);
+  const queryText = queryRequest.text;
 
   const [resultRows, setResultRows] = useState([]);
-  const [columns, setColumns] = useState([]);
-  const [currentTableName, setCurrentTableName] = useState('');
+  const [columns, setColumns] = useState([{ field: 'id', headerName: 'ID', width: 80 }]);
+  const [currentTableName, setCurrentTableName] = useState(DEFAULT_TABLE_NAME);
+  const [tables, setTables] = useState([]);
+  const [activeTab, setActiveTab] = useState(TAB_RESULT);
+  const [status, setStatus] = useState('idle');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [queryHistory, setQueryHistory] = useState([]);
 
-  // “Вшитые” данные для таблицы people (200 записей)
-  const peopleData = [
-    { id: 1, first_name: 'James',    last_name: 'Hernandez', age: 65, country: 'Germany' },
-    { id: 2, first_name: 'Sarah',    last_name: 'Walker',    age: 28, country: 'United Kingdom' },
-    { id: 3, first_name: 'Thomas',   last_name: 'Lopez',     age: 34, country: 'Canada' },
-    { id: 4, first_name: 'Sarah',    last_name: 'Brown',     age: 27, country: 'Australia' },
-    { id: 5, first_name: 'Kevin',    last_name: 'Johnson',   age: 45, country: 'Mexico' },
-    { id: 6, first_name: 'Sarah',    last_name: 'Garcia',    age: 29, country: 'United States' },
-    { id: 7, first_name: 'Thomas',   last_name: 'Martinez',  age: 33, country: 'Brazil' },
-    { id: 8, first_name: 'Sarah',    last_name: 'Lee',       age: 24, country: 'France' },
-    { id: 9, first_name: 'Lisa',     last_name: 'Walker',    age: 39, country: 'Japan' },
-    { id: 10, first_name: 'Sarah',   last_name: 'Brown',     age: 26, country: 'India' },
-    { id: 11, first_name: 'Kevin',   last_name: 'Moore',     age: 37, country: 'Germany' },
-    { id: 12, first_name: 'Sarah',   last_name: 'Johnson',   age: 28, country: 'United Kingdom' },
-    { id: 13, first_name: 'Thomas',  last_name: 'Allen',     age: 35, country: 'Canada' },
-    { id: 14, first_name: 'Sarah',   last_name: 'Jackson',   age: 27, country: 'Australia' },
-    { id: 15, first_name: 'Kevin',   last_name: 'White',     age: 50, country: 'Mexico' },
-    { id: 16, first_name: 'Sarah',   last_name: 'Rodriguez', age: 29, country: 'United States' },
-    { id: 17, first_name: 'Thomas',  last_name: 'Hill',      age: 44, country: 'Brazil' },
-    { id: 18, first_name: 'Sarah',   last_name: 'Young',     age: 26, country: 'France' },
-    { id: 19, first_name: 'Lisa',    last_name: 'Garcia',    age: 31, country: 'Japan' },
-    { id: 20, first_name: 'Sarah',   last_name: 'Brown',     age: 23, country: 'India' },
-    { id: 21, first_name: 'Kevin',   last_name: 'Davis',     age: 38, country: 'Germany' },
-    { id: 22, first_name: 'Sarah',   last_name: 'Lopez',     age: 28, country: 'United Kingdom' },
-    { id: 23, first_name: 'Thomas',  last_name: 'Smith',     age: 35, country: 'Canada' },
-    { id: 24, first_name: 'Sarah',   last_name: 'Taylor',    age: 27, country: 'Australia' },
-    { id: 25, first_name: 'Kevin',   last_name: 'Anderson',  age: 41, country: 'Mexico' },
-    { id: 26, first_name: 'Sarah',   last_name: 'Martinez',  age: 29, country: 'United States' },
-    { id: 27, first_name: 'Thomas',  last_name: 'Jackson',   age: 33, country: 'Brazil' },
-    { id: 28, first_name: 'Sarah',   last_name: 'White',     age: 24, country: 'France' },
-    { id: 29, first_name: 'Lisa',    last_name: 'Harris',    age: 40, country: 'Japan' },
-    { id: 30, first_name: 'Sarah',   last_name: 'Thompson',  age: 23, country: 'India' },
-    { id: 31, first_name: 'Kevin',   last_name: 'Robinson',  age: 35, country: 'Germany' },
-    { id: 32, first_name: 'Sarah',   last_name: 'Walker',    age: 28, country: 'United Kingdom' },
-    { id: 33, first_name: 'Thomas',  last_name: 'Perez',     age: 34, country: 'Canada' },
-    { id: 34, first_name: 'Sarah',   last_name: 'Hall',      age: 26, country: 'Australia' },
-    { id: 35, first_name: 'Kevin',   last_name: 'Lopez',     age: 45, country: 'Mexico' },
-    { id: 36, first_name: 'Sarah',   last_name: 'Young',     age: 29, country: 'United States' },
-    { id: 37, first_name: 'Thomas',  last_name: 'Allen',     age: 32, country: 'Brazil' },
-    { id: 38, first_name: 'Sarah',   last_name: 'Scott',     age: 28, country: 'France' },
-    { id: 39, first_name: 'Lisa',    last_name: 'Adams',     age: 40, country: 'Japan' },
-    { id: 40, first_name: 'Sarah',   last_name: 'Baker',     age: 23, country: 'India' },
-    { id: 41, first_name: 'Kevin',   last_name: 'Mitchell',  age: 38, country: 'Germany' },
-    { id: 42, first_name: 'Sarah',   last_name: 'Perez',     age: 28, country: 'United Kingdom' },
-    { id: 43, first_name: 'Thomas',  last_name: 'Roberts',   age: 35, country: 'Canada' },
-    { id: 44, first_name: 'Sarah',   last_name: 'Turner',    age: 27, country: 'Australia' },
-    { id: 45, first_name: 'Kevin',   last_name: 'Phillips',  age: 41, country: 'Mexico' },
-    { id: 46, first_name: 'Sarah',   last_name: 'Campbell',  age: 29, country: 'United States' },
-    { id: 47, first_name: 'Thomas',  last_name: 'Parker',    age: 34, country: 'Brazil' },
-    { id: 48, first_name: 'Sarah',   last_name: 'Evans',     age: 26, country: 'France' },
-    { id: 49, first_name: 'Lisa',    last_name: 'Edwards',   age: 40, country: 'Japan' },
-    { id: 50, first_name: 'Sarah',   last_name: 'Collins',   age: 23, country: 'India' },
-    { id: 51, first_name: 'Kevin',   last_name: 'Stewart',   age: 35, country: 'Germany' },
-    { id: 52, first_name: 'Sarah',   last_name: 'Sanchez',   age: 28, country: 'United Kingdom' },
-    { id: 53, first_name: 'Thomas',  last_name: 'Morris',    age: 32, country: 'Canada' },
-    { id: 54, first_name: 'Sarah',   last_name: 'Rogers',    age: 27, country: 'Australia' },
-    { id: 55, first_name: 'Kevin',   last_name: 'Reed',      age: 41, country: 'Mexico' },
-    { id: 56, first_name: 'Sarah',   last_name: 'Cook',      age: 29, country: 'United States' },
-    { id: 57, first_name: 'Thomas',  last_name: 'Morgan',    age: 34, country: 'Brazil' },
-    { id: 58, first_name: 'Sarah',   last_name: 'Bell',      age: 26, country: 'France' },
-    { id: 59, first_name: 'Lisa',    last_name: 'Murphy',    age: 40, country: 'Japan' },
-    { id: 60, first_name: 'Sarah',   last_name: 'Bailey',    age: 23, country: 'India' },
-    { id: 61, first_name: 'Kevin',   last_name: 'Rivera',    age: 38, country: 'Germany' },
-    { id: 62, first_name: 'Sarah',   last_name: 'Cooper',    age: 28, country: 'United Kingdom' },
-    { id: 63, first_name: 'Thomas',  last_name: 'Richardson', age: 35, country: 'Canada' },
-    { id: 64, first_name: 'Sarah',   last_name: 'Cox',       age: 27, country: 'Australia' },
-    { id: 65, first_name: 'Kevin',   last_name: 'Howard',    age: 41, country: 'Mexico' },
-    { id: 66, first_name: 'Sarah',   last_name: 'Ward',      age: 29, country: 'United States' },
-    { id: 67, first_name: 'Thomas',  last_name: 'Torres',    age: 34, country: 'Brazil' },
-    { id: 68, first_name: 'Sarah',   last_name: 'Peterson',  age: 26, country: 'France' },
-    { id: 69, first_name: 'Lisa',    last_name: 'Gray',      age: 40, country: 'Japan' },
-    { id: 70, first_name: 'Sarah',   last_name: 'Ramirez',   age: 23, country: 'India' },
-    { id: 71, first_name: 'Kevin',   last_name: 'James',     age: 35, country: 'Germany' },
-    { id: 72, first_name: 'Sarah',   last_name: 'Watson',    age: 28, country: 'United Kingdom' },
-    { id: 73, first_name: 'Thomas',  last_name: 'Brooks',    age: 32, country: 'Canada' },
-    { id: 74, first_name: 'Sarah',   last_name: 'Kelly',     age: 27, country: 'Australia' },
-    { id: 75, first_name: 'Kevin',   last_name: 'Sanders',   age: 41, country: 'Mexico' },
-    { id: 76, first_name: 'Sarah',   last_name: 'Price',     age: 29, country: 'United States' },
-    { id: 77, first_name: 'Thomas',  last_name: 'Bennett',   age: 34, country: 'Brazil' },
-    { id: 78, first_name: 'Sarah',   last_name: 'Wood',      age: 26, country: 'France' },
-    { id: 79, first_name: 'Lisa',    last_name: 'Barnes',    age: 40, country: 'Japan' },
-    { id: 80, first_name: 'Sarah',   last_name: 'Ross',      age: 23, country: 'India' },
-    { id: 81, first_name: 'Kevin',   last_name: 'Henderson', age: 35, country: 'Germany' },
-    { id: 82, first_name: 'Sarah',   last_name: 'Coleman',   age: 28, country: 'United Kingdom' },
-    { id: 83, first_name: 'Thomas',  last_name: 'Jenkins',   age: 32, country: 'Canada' },
-    { id: 84, first_name: 'Sarah',   last_name: 'Perry',     age: 27, country: 'Australia' },
-    { id: 85, first_name: 'Kevin',   last_name: 'Powell',    age: 41, country: 'Mexico' },
-    { id: 86, first_name: 'Sarah',   last_name: 'Long',      age: 29, country: 'United States' },
-    { id: 87, first_name: 'Thomas',  last_name: 'Patterson', age: 34, country: 'Brazil' },
-    { id: 88, first_name: 'Sarah',   last_name: 'Hughes',    age: 26, country: 'France' },
-    { id: 89, first_name: 'Lisa',    last_name: 'Flores',    age: 40, country: 'Japan' },
-    { id: 90, first_name: 'Sarah',   last_name: 'Washington',age: 23, country: 'India' },
-    { id: 91, first_name: 'Kevin',   last_name: 'Butler',    age: 35, country: 'Germany' },
-    { id: 92, first_name: 'Sarah',   last_name: 'Simmons',   age: 28, country: 'United Kingdom' },
-    { id: 93, first_name: 'Thomas',  last_name: 'Foster',    age: 32, country: 'Canada' },
-    { id: 94, first_name: 'Sarah',   last_name: 'Gonzales',  age: 27, country: 'Australia' },
-    { id: 95, first_name: 'Kevin',   last_name: 'Bryant',    age: 41, country: 'Mexico' },
-    { id: 96, first_name: 'Sarah',   last_name: 'Alexander', age: 29, country: 'United States' },
-    { id: 97, first_name: 'Thomas',  last_name: 'Russell',   age: 34, country: 'Brazil' },
-    { id: 98, first_name: 'Sarah',   last_name: 'Griffin',   age: 26, country: 'France' },
-    { id: 99, first_name: 'Lisa',    last_name: 'Diaz',      age: 40, country: 'Japan' },
-    { id: 100, first_name: 'Sarah',  last_name: 'Hayes',     age: 23, country: 'India' },
-    { id: 101, first_name: 'Kevin',  last_name: 'Myers',     age: 35, country: 'Germany' },
-    { id: 102, first_name: 'Sarah',  last_name: 'Ford',      age: 28, country: 'United Kingdom' },
-    { id: 103, first_name: 'Thomas', last_name: 'Hamilton',  age: 32, country: 'Canada' },
-    { id: 104, first_name: 'Sarah',  last_name: 'Graham',    age: 27, country: 'Australia' },
-    { id: 105, first_name: 'Kevin',  last_name: 'Sullivan',  age: 41, country: 'Mexico' },
-    { id: 106, first_name: 'Sarah',  last_name: 'Wallace',   age: 29, country: 'United States' },
-    { id: 107, first_name: 'Thomas', last_name: 'Woods',     age: 34, country: 'Brazil' },
-    { id: 108, first_name: 'Sarah',  last_name: 'Cole',      age: 26, country: 'France' },
-    { id: 109, first_name: 'Lisa',   last_name: 'West',      age: 40, country: 'Japan' },
-    { id: 110, first_name: 'Sarah',  last_name: 'Jordan',    age: 23, country: 'India' },
-    { id: 111, first_name: 'Kevin',  last_name: 'Owens',     age: 35, country: 'Germany' },
-    { id: 112, first_name: 'Sarah',  last_name: 'Reynolds',  age: 28, country: 'United Kingdom' },
-    { id: 113, first_name: 'Thomas', last_name: 'Fisher',    age: 32, country: 'Canada' },
-    { id: 114, first_name: 'Sarah',  last_name: 'Ellis',     age: 27, country: 'Australia' },
-    { id: 115, first_name: 'Kevin',  last_name: 'Harrison',  age: 41, country: 'Mexico' },
-    { id: 116, first_name: 'Sarah',  last_name: 'Gibson',    age: 29, country: 'United States' },
-    { id: 117, first_name: 'Thomas', last_name: 'McDonald',  age: 34, country: 'Brazil' },
-    { id: 118, first_name: 'Sarah',  last_name: 'Cruz',      age: 26, country: 'France' },
-    { id: 119, first_name: 'Lisa',   last_name: 'Marshall',  age: 40, country: 'Japan' },
-    { id: 120, first_name: 'Sarah',  last_name: 'Ortiz',     age: 23, country: 'India' },
-    { id: 121, first_name: 'Kevin',  last_name: 'Samuel',    age: 35, country: 'Germany' },
-    { id: 122, first_name: 'Sarah',  last_name: 'Gonzalez',  age: 28, country: 'United Kingdom' },
-    { id: 123, first_name: 'Thomas', last_name: 'Davis',     age: 32, country: 'Canada' },
-    { id: 124, first_name: 'Sarah',  last_name: 'Ramirez',   age: 27, country: 'Australia' },
-    { id: 125, first_name: 'Kevin',  last_name: 'Robinson',  age: 41, country: 'Mexico' },
-    { id: 126, first_name: 'Sarah',  last_name: 'Reed',      age: 29, country: 'United States' },
-    { id: 127, first_name: 'Thomas', last_name: 'Patterson', age: 34, country: 'Brazil' },
-    { id: 128, first_name: 'Sarah',  last_name: 'King',      age: 26, country: 'France' },
-    { id: 129, first_name: 'Lisa',   last_name: 'Lopez',     age: 40, country: 'Japan' },
-    { id: 130, first_name: 'Sarah',  last_name: 'Clark',     age: 23, country: 'India' },
-    { id: 131, first_name: 'Kevin',  last_name: 'Hayes',     age: 35, country: 'Germany' },
-    { id: 132, first_name: 'Sarah',  last_name: 'Ross',      age: 28, country: 'United Kingdom' },
-    { id: 133, first_name: 'Thomas', last_name: 'Sanders',   age: 32, country: 'Canada' },
-    { id: 134, first_name: 'Sarah',  last_name: 'Reynolds',  age: 27, country: 'Australia' },
-    { id: 135, first_name: 'Kevin',  last_name: 'Alexander', age: 41, country: 'Mexico' },
-    { id: 136, first_name: 'Sarah',  last_name: 'Black',     age: 29, country: 'United States' },
-    { id: 137, first_name: 'Thomas', last_name: 'Perez',     age: 34, country: 'Brazil' },
-    { id: 138, first_name: 'Sarah',  last_name: 'Coleman',   age: 26, country: 'France' },
-    { id: 139, first_name: 'Lisa',   last_name: 'Reed',      age: 40, country: 'Japan' },
-    { id: 140, first_name: 'Sarah',  last_name: 'Barnes',    age: 23, country: 'India' },
-    { id: 141, first_name: 'Kevin',  last_name: 'Morrow',    age: 35, country: 'Germany' },
-    { id: 142, first_name: 'Sarah',  last_name: 'Erickson',  age: 28, country: 'United Kingdom' },
-    { id: 143, first_name: 'Thomas', last_name: 'Stevens',   age: 32, country: 'Canada' },
-    { id: 144, first_name: 'Sarah',  last_name: 'Grant',     age: 27, country: 'Australia' },
-    { id: 145, first_name: 'Kevin',  last_name: 'Glover',    age: 41, country: 'Mexico' },
-    { id: 146, first_name: 'Sarah',  last_name: 'Allen',     age: 29, country: 'United States' },
-    { id: 147, first_name: 'Thomas', last_name: 'Torres',    age: 34, country: 'Brazil' },
-    { id: 148, first_name: 'Sarah',  last_name: 'Clark',     age: 26, country: 'France' },
-    { id: 149, first_name: 'Lisa',   last_name: 'Ramirez',   age: 40, country: 'Japan' },
-    { id: 150, first_name: 'Sarah',  last_name: 'Evans',     age: 23, country: 'India' },
-    { id: 151, first_name: 'Kevin',  last_name: 'Craig',     age: 35, country: 'Germany' },
-    { id: 152, first_name: 'Sarah',  last_name: 'Adams',     age: 28, country: 'United Kingdom' },
-    { id: 153, first_name: 'Thomas', last_name: 'Morales',   age: 32, country: 'Canada' },
-    { id: 154, first_name: 'Sarah',  last_name: 'Jacobs',    age: 27, country: 'Australia' },
-    { id: 155, first_name: 'Kevin',  last_name: 'Mcdowell',  age: 41, country: 'Mexico' },
-    { id: 156, first_name: 'Sarah',  last_name: 'Mayer',     age: 29, country: 'United States' },
-    { id: 157, first_name: 'Thomas', last_name: 'Mendez',    age: 34, country: 'Brazil' },
-    { id: 158, first_name: 'Sarah',  last_name: 'Turner',    age: 26, country: 'France' },
-    { id: 159, first_name: 'Lisa',   last_name: 'Navarro',   age: 40, country: 'Japan' },
-    { id: 160, first_name: 'Sarah',  last_name: 'Cline',     age: 23, country: 'India' },
-    { id: 161, first_name: 'Kevin',  last_name: 'Riley',     age: 35, country: 'Germany' },
-    { id: 162, first_name: 'Sarah',  last_name: 'Bennett',   age: 28, country: 'United Kingdom' },
-    { id: 163, first_name: 'Thomas', last_name: 'Forbes',    age: 32, country: 'Canada' },
-    { id: 164, first_name: 'Sarah',  last_name: 'Fry',       age: 27, country: 'Australia' },
-    { id: 165, first_name: 'Kevin',  last_name: 'Reese',     age: 41, country: 'Mexico' },
-    { id: 166, first_name: 'Sarah',  last_name: 'Swanson',   age: 29, country: 'United States' },
-    { id: 167, first_name: 'Thomas', last_name: 'Benton',    age: 34, country: 'Brazil' },
-    { id: 168, first_name: 'Sarah',  last_name: 'Vargas',    age: 26, country: 'France' },
-    { id: 169, first_name: 'Lisa',   last_name: 'Conrad',    age: 40, country: 'Japan' },
-    { id: 170, first_name: 'Sarah',  last_name: 'Gaines',    age: 23, country: 'India' },
-    { id: 171, first_name: 'Kevin',  last_name: 'Hudson',    age: 35, country: 'Germany' },
-    { id: 172, first_name: 'Sarah',  last_name: 'Ross',      age: 28, country: 'United Kingdom' },
-    { id: 173, first_name: 'Thomas', last_name: 'Lucas',     age: 32, country: 'Canada' },
-    { id: 174, first_name: 'Sarah',  last_name: 'Levy',      age: 27, country: 'Australia' },
-    { id: 175, first_name: 'Kevin',  last_name: 'Fleming',   age: 41, country: 'Mexico' },
-    { id: 176, first_name: 'Sarah',  last_name: 'Pope',      age: 29, country: 'United States' },
-    { id: 177, first_name: 'Thomas', last_name: 'Stark',     age: 34, country: 'Brazil' },
-    { id: 178, first_name: 'Sarah',  last_name: 'Nixon',     age: 26, country: 'France' },
-    { id: 179, first_name: 'Lisa',   last_name: 'Bean',      age: 40, country: 'Japan' },
-    { id: 180, first_name: 'Sarah',  last_name: 'Mclean',    age: 23, country: 'India' },
-    { id: 181, first_name: 'Kevin',  last_name: 'Sharpe',    age: 35, country: 'Germany' },
-    { id: 182, first_name: 'Sarah',  last_name: 'Casey',     age: 28, country: 'United Kingdom' },
-    { id: 183, first_name: 'Thomas', last_name: 'Clarke',    age: 32, country: 'Canada' },
-    { id: 184, first_name: 'Sarah',  last_name: 'Figueroa',  age: 27, country: 'Australia' },
-    { id: 185, first_name: 'Kevin',  last_name: 'Pace',      age: 41, country: 'Mexico' },
-    { id: 186, first_name: 'Sarah',  last_name: 'Maynard',   age: 29, country: 'United States' },
-    { id: 187, first_name: 'Thomas', last_name: 'Mann',      age: 34, country: 'Brazil' },
-    { id: 188, first_name: 'Sarah',  last_name: 'Gamble',    age: 26, country: 'France' },
-    { id: 189, first_name: 'Lisa',   last_name: 'Duncan',    age: 40, country: 'Japan' },
-    { id: 190, first_name: 'Sarah',  last_name: 'Hale',      age: 23, country: 'India' },
-    { id: 191, first_name: 'Kevin',  last_name: 'Freeman',   age: 35, country: 'Germany' },
-    { id: 192, first_name: 'Sarah',  last_name: 'Clarke',    age: 28, country: 'United Kingdom' },
-    { id: 193, first_name: 'Thomas', last_name: 'Marsh',     age: 32, country: 'Canada' },
-    { id: 194, first_name: 'Sarah',  last_name: 'Kent',      age: 27, country: 'Australia' },
-    { id: 195, first_name: 'Kevin',  last_name: 'Chan',      age: 41, country: 'Mexico' },
-    { id: 196, first_name: 'Sarah',  last_name: 'Warner',    age: 29, country: 'United States' },
-    { id: 197, first_name: 'Thomas', last_name: 'Lucas',     age: 34, country: 'Brazil' },
-    { id: 198, first_name: 'Sarah',  last_name: 'Potter',    age: 26, country: 'France' },
-    { id: 199, first_name: 'Lisa',   last_name: 'Grimes',    age: 40, country: 'Japan' },
-    { id: 200, first_name: 'Thomas', last_name: 'Vance',     age: 38, country: 'Germany' }
-  ];
+  const [isImportDialogOpen, setImportDialogOpen] = useState(false);
+  const [pendingImportedTable, setPendingImportedTable] = useState(null);
+  const [tableNameInput, setTableNameInput] = useState('');
 
-  // “Вшитые” данные для таблицы orders (10 записей)
-  const ordersData = [
-    { order_id:  1, customer: 'John',     total: 250.75 },
-    { order_id:  2, customer: 'Emma',     total:  99.50 },
-    { order_id:  3, customer: 'Michael',  total: 130.00 },
-    { order_id:  4, customer: 'Olivia',   total: 180.25 },
-    { order_id:  5, customer: 'William',  total: 300.00 },
-    { order_id:  6, customer: 'Ava',      total:  45.00 },
-    { order_id:  7, customer: 'James',    total:  80.00 },
-    { order_id:  8, customer: 'Sophia',   total: 220.50 },
-    { order_id:  9, customer: 'Benjamin', total: 150.00 },
-    { order_id: 10, customer: 'Isabella', total: 275.75 }
-  ];
-
-  // ref для <input type="file">
   const fileInputRef = useRef(null);
 
-  // При монтировании создаём таблицы people и orders
-  useEffect(() => {
+  const applyGridState = (rowsArray) => {
+    const gridState = buildGridState(rowsArray);
+    setResultRows(gridState.rows);
+    setColumns(gridState.columns);
+  };
+
+  const refreshTables = async () => {
+    const nextTables = await listTables();
+    setTables(nextTables);
+  };
+
+  const loadTable = async (tableName) => {
     try {
-      // Удаляем старые таблицы, если они есть
-      alasql('DROP TABLE IF EXISTS people;');
-      alasql('DROP TABLE IF EXISTS orders;');
-
-      // 1) Создаём таблицу people
-      alasql(`
-        CREATE TABLE people (
-          id INT,
-          first_name STRING,
-          last_name STRING,
-          age INT,
-          country STRING
-        );
-      `);
-      // Вставляем данные в people
-      peopleData.forEach((row) => {
-        alasql(
-          'INSERT INTO people VALUES (?, ?, ?, ?, ?);',
-          [row.id, row.first_name, row.last_name, row.age, row.country]
-        );
-      });
-
-      // 2) Создаём таблицу orders
-      alasql(`
-        CREATE TABLE orders (
-          order_id INT,
-          customer STRING,
-          total FLOAT
-        );
-      `);
-      // Вставляем данные в orders
-      ordersData.forEach((row) => {
-        alasql(
-          'INSERT INTO orders VALUES (?, ?, ?);',
-          [row.order_id, row.customer, row.total]
-        );
-      });
-
-      // Сначала показываем таблицу people
-      const initialRows = alasql('SELECT * FROM people;');
-      buildGrid(initialRows);
-      setCurrentTableName('people');
-
-      toast.success('Таблицы people и orders созданы', { position: 'bottom-center' });
-    } catch (err) {
-      console.error('Ошибка при создании таблиц:', err);
-      toast.error('Не удалось инициализировать таблицы', { position: 'bottom-center' });
-    }
-  }, []);
-
-  // Функция для построения DataGrid из массива объектов
-  const buildGrid = (rowsArray) => {
-    const rowsWithId = rowsArray.map((row, idx) => ({
-      id: row.id ?? row.order_id ?? idx + 1,
-      ...row
-    }));
-    setResultRows(rowsWithId);
-
-    if (rowsWithId.length > 0) {
-      const keys = Object.keys(rowsWithId[0]).filter((key) => key !== 'id');
-      setColumns([
-        { field: 'id', headerName: 'ID', width: 80 },
-        ...keys.map((key) => ({
-          field: key,
-          headerName: key.charAt(0).toUpperCase() + key.slice(1),
-          flex: 1
-        }))
-      ]);
-    } else {
-      setColumns([{ field: 'id', headerName: 'ID', width: 80 }]);
+      setStatus('running');
+      setErrorMessage('');
+      const rows = tableName === DEFAULT_TABLE_NAME ? await createBaseTables() : await selectAllRows(tableName);
+      applyGridState(rows);
+      setCurrentTableName(tableName);
+      setActiveTab(TAB_RESULT);
+      setStatus('success');
+    } catch (error) {
+      console.error('Table load failed:', error);
+      setStatus('error');
+      setErrorMessage(error.message);
+      setActiveTab(TAB_ERRORS);
+      toast.error('Не удалось загрузить таблицу', { position: 'bottom-center' });
     }
   };
 
-  // При изменении queryText выполняем SQL
   useEffect(() => {
-    if (!queryText || !queryText.trim()) {
-      // Если поле пустое, показываем people
+    let isMounted = true;
+
+    async function initializeWorkspace() {
       try {
-        const rows = alasql('SELECT * FROM people;');
-        buildGrid(rows);
-        setCurrentTableName('people');
-      } catch {}
+        setStatus('running');
+        const [nextTables, initialRows] = await Promise.all([listTables(), createBaseTables()]);
+        if (!isMounted) {
+          return;
+        }
+
+        setTables(nextTables);
+        applyGridState(initialRows);
+        setCurrentTableName(DEFAULT_TABLE_NAME);
+        setStatus('success');
+        toast.success('Backend и SQLite база готовы', { position: 'bottom-center' });
+      } catch (error) {
+        if (!isMounted) {
+          return;
+        }
+
+        console.error('Workspace initialization failed:', error);
+        setStatus('error');
+        setErrorMessage(error.message);
+        setActiveTab(TAB_ERRORS);
+        toast.error('Не удалось подключиться к backend API', { position: 'bottom-center' });
+      }
+    }
+
+    initializeWorkspace();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function executeQuery() {
+      try {
+        setStatus('running');
+        setErrorMessage('');
+
+        if (!queryText || !queryText.trim()) {
+          const rows = await selectAllRows(DEFAULT_TABLE_NAME);
+          if (!isMounted) {
+            return;
+          }
+
+          applyGridState(rows);
+          setCurrentTableName(DEFAULT_TABLE_NAME);
+          setStatus('success');
+          setActiveTab(TAB_RESULT);
+          return;
+        }
+
+        const startedAt = new Date();
+        const queryResult = await runQuery(queryText);
+        if (!isMounted) {
+          return;
+        }
+
+        applyGridState(queryResult.rows);
+        setCurrentTableName(queryResult.tableName);
+        setStatus('success');
+        setActiveTab(TAB_RESULT);
+        setQueryHistory((history) => [
+          {
+            id: `${startedAt.getTime()}-${history.length}`,
+            query: queryText.trim(),
+            rows: queryResult.rows.length,
+            tableName: queryResult.tableName,
+            time: startedAt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            status: 'success',
+          },
+          ...history,
+        ]);
+        toast.success('Запрос выполнен через backend API', { position: 'bottom-center' });
+      } catch (error) {
+        if (!isMounted) {
+          return;
+        }
+
+        console.error('SQL execution failed:', error);
+        setStatus('error');
+        setErrorMessage(error.message);
+        setActiveTab(TAB_ERRORS);
+        setQueryHistory((history) => [
+          {
+            id: `${Date.now()}-${history.length}`,
+            query: queryText.trim(),
+            rows: 0,
+            tableName: 'unknown',
+            time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            status: 'error',
+          },
+          ...history,
+        ]);
+        toast.error(`Ошибка в SQL: ${error.message}`, { position: 'bottom-center' });
+      }
+    }
+
+    executeQuery();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [queryRequest.runId, queryText]);
+
+  const handleImportClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const closeImportDialog = () => {
+    setImportDialogOpen(false);
+    setPendingImportedTable(null);
+    setTableNameInput('');
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingImportedTable) {
+      closeImportDialog();
+      return;
+    }
+
+    const normalizedTableName = normalizeTableName(tableNameInput);
+    if (!normalizedTableName) {
+      setStatus('error');
+      setErrorMessage('Имя таблицы должно содержать только латиницу, цифры и underscore.');
+      setActiveTab(TAB_ERRORS);
       return;
     }
 
     try {
-      const res = alasql(queryText.trim());
-
-      if (Array.isArray(res)) {
-        buildGrid(res);
-        const match = queryText.match(/FROM\s+([^\s;]+)/i);
-        if (match) {
-          setCurrentTableName(match[1]);
-        }
-      } else {
-        // Если это CREATE/INSERT/UPDATE/DELETE, показываем people
-        const rows = alasql('SELECT * FROM people;');
-        buildGrid(rows);
-        setCurrentTableName('people');
-      }
-
-      toast.success('Запрос выполнен', { position: 'bottom-center' });
-    } catch (err) {
-      console.error('Ошибка в SQL:', err);
-      toast.error(`Ошибка в SQL: ${err.message}`, { position: 'bottom-center' });
-      try {
-        const rows = alasql('SELECT * FROM people;');
-        buildGrid(rows);
-        setCurrentTableName('people');
-      } catch {}
+      setStatus('running');
+      setErrorMessage('');
+      const importedRows = await replaceTableFromRows(normalizedTableName, pendingImportedTable);
+      applyGridState(importedRows);
+      setCurrentTableName(normalizedTableName);
+      await refreshTables();
+      closeImportDialog();
+      setActiveTab(TAB_RESULT);
+      setStatus('success');
+      toast.success(`Таблица ${normalizedTableName} сохранена в SQLite`, {
+        position: 'bottom-center',
+      });
+    } catch (error) {
+      console.error('Table import failed:', error);
+      setStatus('error');
+      setErrorMessage(error.message);
+      setActiveTab(TAB_ERRORS);
+      toast.error('Не удалось импортировать таблицу', { position: 'bottom-center' });
     }
-  }, [queryText]);
-
-  // Обработчик для кнопки “Импорт таблицы”
-  const handleImportClick = () => {
-    fileInputRef.current.click();
   };
 
-  // При выборе файла читаем CSV и создаём новую таблицу
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
 
     Papa.parse(file, {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const data = results.data;
-        if (!data.length) {
-          toast.error('CSV пуст или не удалось распознать', { position: 'bottom-center' });
+        const importedTable = buildImportedRows(results.data);
+        if (!importedTable) {
+          setStatus('error');
+          setErrorMessage('CSV пуст или повреждён.');
+          setActiveTab(TAB_ERRORS);
           return;
         }
 
-        // Запросим у пользователя имя таблицы
-        let tableName = prompt('Введите имя новой таблицы (латиницей, без пробелов)');
-        if (!tableName) {
-          toast.error('Имя таблицы не указано', { position: 'bottom-center' });
-          return;
-        }
-        tableName = tableName.trim().replace(/\s+/g, '_');
+        const fileNameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
+        const suggestedTableName = normalizeTableName(fileNameWithoutExt) || 'table';
 
-        // Формируем схему: все поля STRING
-        const columnsList = Object.keys(data[0]);
-        const schema = columnsList.map((col) => `${col} STRING`).join(', ');
-
-        try {
-          // Удаляем, если уже есть таблица с таким именем
-          alasql(`DROP TABLE IF EXISTS ${tableName};`);
-
-          // Создаём таблицу
-          alasql(`CREATE TABLE ${tableName} (${schema});`);
-
-          // Вставляем каждую строку
-          data.forEach((row) => {
-            const values = columnsList.map((col) => row[col]);
-            const placeholders = columnsList.map(() => '?').join(', ');
-            alasql(
-              `INSERT INTO ${tableName} VALUES (${placeholders});`,
-              values
-            );
-          });
-
-          // Отобразим новую таблицу
-          const newRows = alasql(`SELECT * FROM ${tableName};`);
-          buildGrid(newRows);
-          setCurrentTableName(tableName);
-
-          toast.success(`Таблица ${tableName} импортирована`, { position: 'bottom-center' });
-        } catch (err) {
-          console.error('Ошибка при импорте таблицы:', err);
-          toast.error('Не удалось импортировать таблицу', { position: 'bottom-center' });
-        }
+        setPendingImportedTable(importedTable);
+        setTableNameInput(suggestedTableName);
+        setImportDialogOpen(true);
       },
-      error: (err) => {
-        console.error('Ошибка при чтении CSV:', err);
-        toast.error('Не удалось прочитать CSV', { position: 'bottom-center' });
-      }
+      error: (error) => {
+        console.error('CSV parse failed:', error);
+        setStatus('error');
+        setErrorMessage(error.message);
+        setActiveTab(TAB_ERRORS);
+      },
     });
 
-    // Сбросим input, чтобы при повторном выборе того же файла событие сработало
-    e.target.value = '';
+    event.target.value = '';
   };
 
-  // Обработчик для кнопки “Экспорт таблицы в CSV”
   const handleExportClick = () => {
     if (!resultRows.length) {
-      toast.error('Таблица пуста, нечего экспортировать', { position: 'bottom-center' });
+      setStatus('error');
+      setErrorMessage('Таблица пуста, экспортировать нечего.');
+      setActiveTab(TAB_ERRORS);
       return;
     }
 
-    // Используем Papa.unparse для конвертации JSON → CSV
     const csvString = Papa.unparse(resultRows);
     const blob = new Blob([csvString], { type: 'text/csv;charset=UTF-8;' });
-
-    // Формируем ссылку и скачиваем
-    const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
     link.href = url;
-    // Имя файла: <название_таблицы>_export.csv
     link.setAttribute('download', `${currentTableName || 'table'}_export.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
-    toast.success(`Таблица ${currentTableName} экспортирована`, { position: 'bottom-center' });
+    toast.success(`Таблица ${currentTableName} экспортирована`, {
+      position: 'bottom-center',
+    });
   };
 
   return (
-    <div style={{ height: 600, width: '100%', marginTop: '20px' }}>
-      {/* Верхняя панель: название таблицы, кнопки “Импорт” и “Экспорт” */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
-        <Typography variant="h6">{currentTableName}</Typography>
+    <Stack spacing={1.5} sx={{ width: '100%' }}>
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        spacing={1.25}
+        sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' } }}
+      >
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
+          <StorageIcon fontSize="small" />
+          <Typography variant="h6">{currentTableName}</Typography>
+          <Chip label={`${resultRows.length} rows`} size="small" variant="outlined" />
+          <Chip
+            label={getStatusLabel(status)}
+            size="small"
+            color={getStatusColor(status)}
+            icon={status === 'running' ? <CircularProgress size={12} color="inherit" /> : undefined}
+            variant={status === 'idle' ? 'outlined' : 'filled'}
+          />
+        </Stack>
 
-        <Button variant="contained" onClick={handleImportClick}>
-          Импортировать таблицу
-        </Button>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+          <Tooltip title="Обновить список таблиц">
+            <IconButton
+              aria-label="refresh tables"
+              onClick={() => refreshTables().catch((error) => setErrorMessage(error.message))}
+              sx={{ border: '1px solid', borderColor: 'divider' }}
+            >
+              <RefreshIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Button startIcon={<UploadFileIcon />} variant="contained" color="secondary" onClick={handleImportClick}>
+            Импорт
+          </Button>
+          <Button startIcon={<DownloadIcon />} variant="outlined" onClick={handleExportClick}>
+            Экспорт
+          </Button>
+        </Stack>
+      </Stack>
 
-        <Button variant="outlined" onClick={handleExportClick}>
-          Экспортировать таблицу
-        </Button>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', lg: '260px minmax(0, 1fr)' },
+          gap: 1.5,
+          minHeight: 620,
+        }}
+      >
+        <Box
+          sx={{
+            border: '1px solid',
+            borderColor: (theme) => alpha(theme.palette.divider, 0.78),
+            borderRadius: 2,
+            p: 1,
+            backgroundColor: (theme) => alpha(theme.palette.background.paper, theme.palette.mode === 'dark' ? 0.38 : 0.56),
+            backdropFilter: 'blur(18px)',
+          }}
+        >
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1, py: 0.75 }}>
+            <TableChartIcon fontSize="small" />
+            <Typography variant="subtitle2">Таблицы SQLite</Typography>
+          </Stack>
+          <Divider sx={{ my: 0.75 }} />
+          {tables.length ? (
+            <List disablePadding>
+              {tables.map((table) => (
+                <ListItemButton
+                  key={table.name}
+                  selected={table.name === currentTableName}
+                  onClick={() => loadTable(table.name)}
+                  sx={{
+                    borderRadius: 1,
+                    mb: 0.5,
+                    '&.Mui-selected': {
+                      backgroundColor: (theme) => alpha(theme.palette.secondary.main, 0.16),
+                    },
+                  }}
+                >
+                  <ListItemText
+                    primary={table.name}
+                    secondary={`${table.rowCount} строк`}
+                    primaryTypographyProps={{ variant: 'body2', fontWeight: 600 }}
+                  />
+                </ListItemButton>
+              ))}
+            </List>
+          ) : (
+            <Alert severity="info" variant="outlined">
+              Таблицы пока не загружены.
+            </Alert>
+          )}
+        </Box>
 
-        <input
-          type="file"
-          accept=".csv"
-          ref={fileInputRef}
-          onChange={handleFileChange}
-          style={{ display: 'none' }}
-        />
-      </div>
+        <Box sx={{ minWidth: 0 }}>
+          <Tabs
+            value={activeTab}
+            onChange={(event, nextTab) => setActiveTab(nextTab)}
+            sx={{
+              minHeight: 42,
+              mb: 1,
+              '& .MuiTab-root': { minHeight: 42 },
+            }}
+          >
+            <Tab value={TAB_RESULT} icon={<TableChartIcon fontSize="small" />} iconPosition="start" label="Результат" />
+            <Tab value={TAB_HISTORY} icon={<HistoryIcon fontSize="small" />} iconPosition="start" label="История" />
+            <Tab value={TAB_ERRORS} icon={<ErrorOutlineIcon fontSize="small" />} iconPosition="start" label="Диагностика" />
+          </Tabs>
 
-      <DataGrid
-        rows={resultRows}
-        columns={columns}
-        getRowId={(row) => row.id}
-        disableSelectionOnClick
+          {activeTab === TAB_RESULT && (
+            <Box sx={{ height: 560, width: '100%' }}>
+              {resultRows.length ? (
+                <DataGrid
+                  rows={resultRows}
+                  columns={columns}
+                  getRowId={(row) => row.id}
+                  disableSelectionOnClick
+                  pageSize={10}
+                  rowsPerPageOptions={[10, 25, 50]}
+                  sx={{
+                    '& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus': {
+                      outline: 'none',
+                    },
+                    '& .MuiDataGrid-row:hover': {
+                      backgroundColor: 'action.hover',
+                    },
+                  }}
+                />
+              ) : (
+                <Stack
+                  spacing={1}
+                  alignItems="center"
+                  justifyContent="center"
+                  sx={{
+                    height: '100%',
+                    border: '1px dashed',
+                    borderColor: 'divider',
+                    borderRadius: 2,
+                    color: 'text.secondary',
+                  }}
+                >
+                  <CloudDoneIcon />
+                  <Typography variant="subtitle2">Нет строк для отображения</Typography>
+                  <Typography variant="body2">Запустите SELECT-запрос или выберите другую таблицу.</Typography>
+                </Stack>
+              )}
+            </Box>
+          )}
+
+          {activeTab === TAB_HISTORY && (
+            <Stack spacing={1}>
+              {queryHistory.length ? (
+                queryHistory.map((item) => (
+                  <Box
+                    key={item.id}
+                    sx={{
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      borderRadius: 2,
+                      p: 1.25,
+                      backgroundColor: (theme) => alpha(theme.palette.background.paper, 0.4),
+                    }}
+                  >
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between">
+                      <Typography variant="caption" color="text.secondary">
+                        {item.time} · {item.tableName} · {item.rows} строк
+                      </Typography>
+                      <Chip
+                        size="small"
+                        color={item.status === 'success' ? 'success' : 'error'}
+                        label={item.status === 'success' ? 'Успешно' : 'Ошибка'}
+                      />
+                    </Stack>
+                    <Typography
+                      variant="body2"
+                      component="pre"
+                      sx={{
+                        mt: 0.75,
+                        whiteSpace: 'pre-wrap',
+                        fontFamily: '"IBM Plex Mono", "JetBrains Mono", monospace',
+                        marginBottom: 0,
+                      }}
+                    >
+                      {item.query}
+                    </Typography>
+                  </Box>
+                ))
+              ) : (
+                <Alert severity="info" variant="outlined">
+                  История появится после первого выполненного SQL-запроса.
+                </Alert>
+              )}
+            </Stack>
+          )}
+
+          {activeTab === TAB_ERRORS && (
+            <Alert
+              severity={status === 'error' ? 'error' : 'success'}
+              variant="outlined"
+              icon={status === 'error' ? <ErrorOutlineIcon /> : <CloudDoneIcon />}
+            >
+              {status === 'error'
+                ? errorMessage || 'Произошла ошибка.'
+                : 'Ошибок нет. Backend API и SQLite доступны.'}
+            </Alert>
+          )}
+        </Box>
+      </Box>
+
+      <input
+        type="file"
+        accept=".csv"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
       />
 
-      <Toaster />
-    </div>
+      <Dialog open={isImportDialogOpen} onClose={closeImportDialog} fullWidth maxWidth="sm">
+        <DialogTitle>Импорт новой таблицы</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            margin="dense"
+            label="Имя таблицы"
+            fullWidth
+            value={tableNameInput}
+            onChange={(event) => setTableNameInput(event.target.value)}
+            helperText="Только латиница, цифры и underscore"
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeImportDialog}>Отмена</Button>
+          <Button variant="contained" onClick={handleConfirmImport}>
+            Импортировать
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Toaster
+        position="top-center"
+        toastOptions={{
+          style: {
+            borderRadius: '8px',
+            border: '1px solid #dbe0ea',
+            fontFamily: '"Space Grotesk", "Manrope", "Segoe UI", sans-serif',
+          },
+        }}
+      />
+    </Stack>
   );
 }
 
