@@ -1,109 +1,227 @@
-# SQL Database Lab (Diploma Project)
+# SQL Database Lab
 
-Интерактивное fullstack-приложение, в котором можно выполнять SQL-запросы через backend API над SQLite-базой данных, а также импортировать/экспортировать CSV.
+`SQL Database Lab` - учебное fullstack web-приложение для безопасного выполнения SQL-запросов к локальной SQLite базе данных. Проект соответствует дипломной документации, где основной функциональный ориентир - SQL-лаборатория на `React`, `Redux Toolkit`, `Material UI`, `Express`, `better-sqlite3` и `PapaParse`.
 
-## Что реализовано
+## Назначение
 
-- SQL-редактор с кнопками запуска и сброса
-- Выполнение SQL через Express backend и SQLite
-- Отображение результата в `MUI DataGrid`
-- Готовые примеры SQL-запросов с копированием в буфер
-- Импорт CSV в новую SQLite-таблицу
-- Экспорт текущего результата в CSV
-- Переключение светлой/тёмной темы с сохранением в `localStorage`
-- API для проверки состояния backend, получения таблиц, выполнения запросов и импорта данных
+Приложение позволяет:
+
+- запускать frontend и backend локально;
+- просматривать список SQLite таблиц;
+- открывать схему выбранной таблицы;
+- выполнять только безопасные `SELECT` и `WITH` запросы;
+- видеть результат в табличном виде через `MUI DataGrid`;
+- получать понятную диагностику SQL-ошибок;
+- просматривать историю выполненных запросов;
+- импортировать CSV в новую SQLite таблицу;
+- экспортировать текущий результат в CSV.
 
 ## Технологии
 
-- React 18
-- Redux
-- Material UI 5 + DataGrid
-- Node.js + Express
-- SQLite (`better-sqlite3`)
-- PapaParse
-- react-hot-toast
+- `React 18`
+- `Redux Toolkit`
+- `Material UI` + `MUI DataGrid`
+- `Node.js`
+- `Express`
+- `better-sqlite3`
+- `SQLite`
+- `PapaParse`
+- `supertest`
 
 ## Архитектура
 
-Ключевые модули:
+### Backend
 
-- `src/components/Result.jsx` — UI слоя результата + импорт/экспорт
-- `src/lib/sqlRuntime.js` — frontend-клиент backend API
-- `src/lib/gridUtils.js` — преобразование SQL-результата в формат DataGrid
-- `server/index.js` — Express API
-- `server/database.js` — SQLite schema, seed, query/import операции
-- `server/data/sql_database_lab.sqlite` — локальный файл базы данных, создаётся автоматически
+- `server/app.js` - Express API
+- `server/index.js` - запуск backend сервера
+- `server/database.js` - инициализация SQLite, seed, import и query logic
+- `server/sqlSafety.js` - проверка read-only SQL режима
+- `server/data/sql_database_lab.sqlite` - локальная SQLite база
 
-## Безопасность и устойчивость
+### Frontend
 
-- Имя таблицы при импорте CSV нормализуется и валидируется (`[A-Za-z_][A-Za-z0-9_]*`)
-- Имена колонок CSV нормализуются перед отправкой на backend
-- Backend дополнительно валидирует имена таблиц и колонок
-- SQL-редактор работает в безопасном read-only режиме: разрешены `SELECT`/`WITH` запросы
-- Убран небезопасный прямой SQL `prompt`-поток
-- При ошибке SQL UI возвращается к таблице `people`
+- `src/components/TableList.jsx` - список таблиц
+- `src/components/SchemaPanel.jsx` - схема выбранной таблицы
+- `src/components/SQLEditor.jsx` - SQL-редактор
+- `src/components/QueryExamples.jsx` - готовые SQL-примеры
+- `src/components/ResultTable.jsx` - вывод результата через `DataGrid`
+- `src/components/DiagnosticsPanel.jsx` - ошибки и состояние backend
+- `src/components/QueryHistory.jsx` - история запросов
+- `src/components/CsvImportExport.jsx` - CSV import/export
+- `src/store/sqlSlice.js` - глобальное состояние SQL-лаборатории
+- `src/lib/api.js` - frontend клиент для REST API
+- `src/lib/csv.js` - CSV parsing и normalization
 
-## Локальный запуск
+## База данных
+
+При первом запуске автоматически создаётся файл:
+
+- `server/data/sql_database_lab.sqlite`
+
+В базе автоматически создаётся таблица `people` со столбцами:
+
+- `id`
+- `name`
+- `age`
+- `city`
+- `group_name`
+- `specialty`
+- `score`
+
+Таблица заполняется 24 демонстрационными строками для учебных SQL-запросов.
+
+## Backend API
+
+### `GET /api/health`
+
+Возвращает:
+
+```json
+{ "status": "ok" }
+```
+
+### `GET /api/tables`
+
+Возвращает:
+
+```json
+{ "tables": ["people"] }
+```
+
+### `GET /api/tables/:table/schema`
+
+Возвращает:
+
+```json
+{
+  "table": "people",
+  "columns": [
+    { "name": "id", "type": "INTEGER" }
+  ]
+}
+```
+
+### `GET /api/tables/:table`
+
+Возвращает preview строк выбранной таблицы.
+
+### `POST /api/query`
+
+Принимает:
+
+```json
+{ "sql": "SELECT * FROM people LIMIT 10;" }
+```
+
+Возвращает:
+
+```json
+{
+  "rows": [],
+  "columns": ["id", "name", "age", "city", "group_name", "specialty", "score"]
+}
+```
+
+При ошибке:
+
+```json
+{ "error": "Разрешены только SELECT и WITH запросы." }
+```
+
+### `POST /api/import`
+
+Принимает имя таблицы и массив JSON-строк, созданных из CSV на frontend.
+
+## Безопасный read-only режим
+
+На backend реализована функция `isReadOnlySql(sql)`, которая:
+
+- обрезает пробелы и одну завершающую `;`;
+- разрешает только запросы, начинающиеся с `SELECT` или `WITH`;
+- запрещает несколько SQL statement;
+- запрещает `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `PRAGMA`, `ATTACH`, `DETACH`, `VACUUM`;
+- использует `better-sqlite3.prepare(...)`;
+- проверяет `statement.reader`, чтобы запрос действительно возвращал строки;
+- возвращает пользователю понятную SQL-диагностику.
+
+## Примеры SQL-запросов
+
+```sql
+SELECT * FROM people LIMIT 10;
+SELECT name, age, city FROM people;
+SELECT * FROM people WHERE age >= 18;
+SELECT city, COUNT(*) AS count FROM people GROUP BY city;
+SELECT * FROM people ORDER BY age DESC;
+```
+
+## CSV import / export
+
+### Импорт
+
+- пользователь выбирает CSV-файл;
+- `PapaParse` разбирает его на frontend;
+- названия колонок нормализуются в безопасные SQL identifiers;
+- backend создаёт новую SQLite таблицу;
+- после импорта список таблиц автоматически обновляется.
+
+### Экспорт
+
+- текущий результат SQL-запроса можно скачать как CSV;
+- используется `PapaParse.unparse(...)`.
+
+## Установка и запуск
+
+У проекта используется `npm`, потому что в репозитории есть `package-lock.json`.
+
+### Установка
 
 ```bash
 npm install
+```
+
+### Запуск backend
+
+```bash
 npm run server
 ```
 
-В отдельном терминале:
+Backend стартует на `http://localhost:3001`.
+
+### Запуск frontend
 
 ```bash
 npm start
 ```
 
-Frontend откроется на `http://localhost:3000`.
-Backend API работает на `http://localhost:3001`.
-В development frontend обращается к нему напрямую; для другого адреса задайте `REACT_APP_API_URL`.
+Frontend стартует на `http://localhost:3000`.
 
-SQLite-файл создаётся автоматически в `server/data/sql_database_lab.sqlite`.
-
-## Скрипты
+### Одновременный запуск
 
 ```bash
-npm start      # frontend dev server
-npm run server # backend API + SQLite
-npm run build  # production build
-npm test       # unit tests (one-shot)
-npm run lint   # eslint
+npm run dev
 ```
 
-## API endpoints
+## Команды проверки
 
 ```bash
-GET  /api/health          # статус backend и путь к SQLite
-GET  /api/tables          # список таблиц
-GET  /api/tables/:name    # строки выбранной таблицы
-GET  /api/tables/:name/schema # структура выбранной таблицы
-POST /api/query           # выполнение SELECT/WITH SQL
-POST /api/tables/import   # импорт CSV-таблицы в SQLite
+npm run lint
+npm test
+npm run build
 ```
 
-## Примеры запросов
+## Тесты
 
-```sql
-SELECT * FROM people;
-SELECT first_name, last_name, age FROM people WHERE age > 30 ORDER BY age DESC;
-SELECT country, COUNT(*) AS count_per_country FROM people GROUP BY country;
-```
+В проекте покрыты:
 
-## Ограничения текущей версии
+- `isReadOnlySql` для `SELECT`, `WITH`, запрета `DROP`, `DELETE` и multiple statements;
+- `GET /api/health`;
+- `POST /api/query` для корректного `SELECT`;
+- нормализация CSV-данных;
+- Redux state для `sqlSlice`;
+- передача строк в `DataGrid`.
 
-- SQL-редактор ограничен read-only запросами для безопасности демонстрационного стенда
-- Импорт CSV приводит все столбцы к типу `TEXT`
-- Авторизация, роли пользователей и журнал операций пока не реализованы
-- Для production-деплоя нужно отдельно настроить хранение SQLite-файла или перейти на PostgreSQL/MySQL
+## Примечания
 
-## Статус для дипломной работы
-
-Текущая стадия: **fullstack MVP+, готовый к демонстрации и предзащите**.
-
-Для финальной защиты рекомендуется:
-
-1. Добавить больше unit/integration тестов
-2. Добавить роли пользователей и журнал операций
-3. Подготовить ER-диаграмму и описание API для пояснительной записки
+- если в `server/data/sql_database_lab.sqlite` осталась старая версия таблицы `people`, backend автоматически пересоберёт её под новую схему;
+- production build собирается через `npm run build`;
+- в development frontend обращается к backend по `http://localhost:3001`, либо по `REACT_APP_API_URL`, если переменная задана.

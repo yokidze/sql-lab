@@ -1,27 +1,25 @@
-export function buildGridState(rowsArray) {
-  const rowsWithId = rowsArray.map((row, index) => ({
-    ...row,
-    id: row.id ?? index + 1,
+function prettifyColumnName(columnName) {
+  return columnName
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+export function buildGridColumns(columns, rows) {
+  const sourceColumns = columns?.length ? columns : Object.keys(rows[0] || {});
+
+  return sourceColumns.map((columnName, index) => ({
+    field: columnName,
+    headerName: prettifyColumnName(columnName),
+    minWidth: index === 0 ? 120 : 150,
+    flex: 1,
   }));
+}
 
-  if (!rowsWithId.length) {
-    return {
-      rows: rowsWithId,
-      columns: [{ field: 'id', headerName: 'ID', width: 80 }],
-    };
-  }
-
-  const dynamicColumns = Object.keys(rowsWithId[0])
-    .filter((key) => key !== 'id')
-    .map((key) => ({
-      field: key,
-      headerName: key.charAt(0).toUpperCase() + key.slice(1),
-      flex: 1,
-      minWidth: 140,
-    }));
-
-  return {
-    rows: rowsWithId,
-    columns: [{ field: 'id', headerName: 'ID', width: 80 }, ...dynamicColumns],
-  };
+export function buildGridRows(rows) {
+  return rows.map((row, index) => ({
+    __rowId: row.id ?? `${index}-${Object.values(row).join('|')}`,
+    ...row,
+  }));
 }

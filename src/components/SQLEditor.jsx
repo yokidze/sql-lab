@@ -1,66 +1,51 @@
 import React from 'react';
-import { useDispatch } from 'react-redux';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
-import PlayCircleIcon from '@mui/icons-material/PlayCircle';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import TerminalIcon from '@mui/icons-material/Terminal';
-import { resetQuery, setQuery } from '../actions/query';
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
+import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
+import { useDispatch, useSelector } from 'react-redux';
+
+import { resetSql, runSqlQuery, setSql } from '../store/sqlSlice';
 
 function SQLEditor() {
   const dispatch = useDispatch();
-  const [queryText, setQueryText] = React.useState('');
+  const { sql, status } = useSelector((state) => state.sql);
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    dispatch(setQuery(queryText));
-  };
-
-  const handleReset = () => {
-    setQueryText('');
-    dispatch(resetQuery());
+    dispatch(runSqlQuery(sql));
   };
 
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={1.5}>
-        <Stack spacing={0.5}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <TerminalIcon fontSize="small" />
-            <Typography variant="subtitle1">SQL-редактор</Typography>
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            Введите SQL-запрос вручную и нажмите кнопку выполнения.
-          </Typography>
-        </Stack>
+        <Typography variant="h6">SQL</Typography>
 
         <Alert severity="info" variant="outlined">
-          Разрешены только `SELECT` и `WITH` запросы. Пример: `SELECT * FROM people WHERE age &gt; 30;`
+          Only SELECT and WITH.
         </Alert>
 
         <TextField
-          name="query"
-          fullWidth
+          value={sql}
+          onChange={(event) => dispatch(setSql(event.target.value))}
           multiline
-          minRows={8}
-          value={queryText}
-          onChange={(event) => setQueryText(event.target.value)}
-          placeholder="SELECT * FROM people;"
-          variant="outlined"
+          minRows={9}
+          fullWidth
+          placeholder="SELECT * FROM people LIMIT 10;"
           InputProps={{
             sx: {
               fontFamily: '"IBM Plex Mono", "JetBrains Mono", monospace',
               fontSize: 14,
-              lineHeight: 1.5,
+              lineHeight: 1.6,
             },
           }}
         />
 
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="flex-end">
-          <Button type="button" startIcon={<RestartAltIcon />} variant="outlined" color="secondary" onClick={handleReset}>
-            Сбросить
+          <Button variant="outlined" startIcon={<RestartAltRoundedIcon />} onClick={() => dispatch(resetSql())}>
+            Reset
           </Button>
-          <Button type="submit" startIcon={<PlayCircleIcon />} variant="contained" color="secondary">
-            Выполнить запрос
+          <Button type="submit" variant="contained" startIcon={<PlayArrowRoundedIcon />} disabled={status === 'running'}>
+            {status === 'running' ? 'Running...' : 'Run'}
           </Button>
         </Stack>
       </Stack>

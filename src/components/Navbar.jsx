@@ -7,16 +7,13 @@ function Navbar({ mode, onToggleColorMode }) {
   const isDark = mode === 'dark';
 
   return (
-    <AppBar position="sticky">
-      <Toolbar sx={{ minHeight: 64, px: { xs: 2, md: 3 } }}>
+    <AppBar position="sticky" color="transparent" elevation={0}>
+      <Toolbar sx={{ minHeight: 72, px: { xs: 2, md: 4 } }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Typography variant="subtitle2" color="text.secondary">
-            Diploma Project
-          </Typography>
           <Typography variant="h6">SQL Database Lab</Typography>
         </Box>
 
-        <Tooltip title={isDark ? 'Светлая тема' : 'Тёмная тема'}>
+        <Tooltip title={isDark ? 'Light mode' : 'Dark mode'}>
           <IconButton
             color="inherit"
             onClick={onToggleColorMode}
@@ -24,8 +21,8 @@ function Navbar({ mode, onToggleColorMode }) {
             sx={{
               border: '1px solid',
               borderColor: 'divider',
-              width: 38,
-              height: 38,
+              width: 42,
+              height: 42,
             }}
           >
             {isDark ? <LightModeIcon fontSize="small" /> : <DarkModeIcon fontSize="small" />}
